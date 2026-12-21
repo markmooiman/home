@@ -167,18 +167,28 @@
     
         function berekenLeningMetAflossing(tijdstipMs) {
             const verstrekenMs = Math.max(0, tijdstipMs - START_UNIX_MS);
-            return Math.max(0, LENING_MET_AFLOSSING_START - (verstrekenMs * AFNAME_PER_MS));
+            const totaalAfgelost = Math.min(
+                LENING_MET_AFLOSSING_START + LENING_ZONDER_AFLOSSING,
+                verstrekenMs * AFNAME_PER_MS
+            );
+            const lening1Resterend = Math.max(0, LENING_MET_AFLOSSING_START - totaalAfgelost);
+            const lening2Afgelost = Math.max(0, totaalAfgelost - LENING_MET_AFLOSSING_START);
+            const lening2Resterend = Math.max(0, LENING_ZONDER_AFLOSSING - lening2Afgelost);
+
+            return lening1Resterend > 0 ? lening1Resterend : lening2Resterend;
         }
 
         function berekenTotaalBedrag(tijdstipMs) {
-            return LENING_ZONDER_AFLOSSING + berekenLeningMetAflossing(tijdstipMs);
+            const verstrekenMs = Math.max(0, tijdstipMs - START_UNIX_MS);
+            const totaleStartSchuld = LENING_MET_AFLOSSING_START + LENING_ZONDER_AFLOSSING;
+            return Math.max(0, totaleStartSchuld - (verstrekenMs * AFNAME_PER_MS));
         }
 
         // Verkrijg de ms resterend tot een doelbedrag
         function pakMsTotDoel(doelBedrag, nuMs) {
             const actueelBedrag = berekenTotaalBedrag(nuMs);
             if (actueelBedrag <= doelBedrag) return 0;
-            if (doelBedrag < LENING_ZONDER_AFLOSSING) return Infinity;
+            if (doelBedrag < 0) return Infinity;
 
             const startAflossingMs = Math.max(nuMs, START_UNIX_MS);
             const bedragBijStartAflossing = berekenTotaalBedrag(startAflossingMs);
