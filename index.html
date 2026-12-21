@@ -76,16 +76,16 @@
                 <td id="nu" class="waarde highlight">Laden...</td>
             </tr>
             <tr>
-                <td class="label">Verlengdatum (28 dec)</td>
-                <td id="dec-2026" class="waarde">Laden...</td>
-            </tr>
-            <tr>
                 <td id="label-half-jaar" class="label">Half Jaar</td>
                 <td id="half-jaar" class="waarde">Laden...</td>
             </tr>
             <tr>
                 <td id="label-jaar" class="label">Jaar</td>
                 <td id="jaar" class="waarde">Laden...</td>
+            </tr>
+            <tr>
+                <td class="label">Lening met aflossing</td>
+                <td id="lening-aflossing" class="waarde">Laden...</td>
             </tr>
             <tr>
                 <td id="label-next-1k" class="label">Next 1K</td>
@@ -100,12 +100,12 @@
                 <td id="next-100k" class="waarde">Laden...</td>
             </tr>
             <tr>
-                <td id="label-tot-1m" class="label">Tot 1M</td>
-                <td id="tot-1m" class="waarde">Laden...</td>
+                <td id="label-tot-800k" class="label">Tot 800K</td>
+                <td id="tot-800k" class="waarde">Laden...</td>
             </tr>
             <tr>
-                <td id="label-tot-679k" class="label">Tot 679K</td>
-                <td id="tot-679k" class="waarde">Laden...</td>
+                <td id="label-tot-680k" class="label">Tot 680K</td>
+                <td id="tot-680k" class="waarde">Laden...</td>
             </tr>
             <tr>
                 <td id="label-tot-0" class="label">Tot 0</td>
@@ -123,9 +123,10 @@
     </table>
     <script>
         // Constanten
-        const START_BEDRAG = 1258000; 
+        const LENING_MET_AFLOSSING_START = 400000;
+        const LENING_ZONDER_AFLOSSING = 680000;
         const AFNAME_PER_MAAND = 15000;
-        const START_UNIX_MS = 1769551200000; 
+        const START_UNIX_MS = new Date("2026-12-28T23:00:00+01:00").getTime();
         const MAX_BEDRAG = 2600000;
     
         // Tijd omrekeningen
@@ -136,8 +137,6 @@
         const MS_PER_MAAND = 30.4375 * MS_PER_DAG;
         const MS_PER_JAAR = 365.25 * MS_PER_DAG;
         const AFNAME_PER_MS = AFNAME_PER_MAAND / MS_PER_MAAND;
-    
-        const DEC_2026_UNIX_MS = new Date("2026-12-28T23:00:00+01:00").getTime();
     
         // Datumnotatie formatters (Nederlandse maanden)
         const formatterKort = new Intl.DateTimeFormat('nl-NL', { day: '2-digit', month: 'short' });
@@ -166,14 +165,28 @@
             return `${getalWeergave}<span class="kleine-eenheid">${letter}</span>`;
         }
     
+        function berekenLeningMetAflossing(tijdstipMs) {
+            const verstrekenMs = Math.max(0, tijdstipMs - START_UNIX_MS);
+            return Math.max(0, LENING_MET_AFLOSSING_START - (verstrekenMs * AFNAME_PER_MS));
+        }
+
+        function berekenTotaalBedrag(tijdstipMs) {
+            return LENING_ZONDER_AFLOSSING + berekenLeningMetAflossing(tijdstipMs);
+        }
+
         // Verkrijg de ms resterend tot een doelbedrag
-        function pakMsTotDoel(doelBedrag, actueelBedrag) {
+        function pakMsTotDoel(doelBedrag, nuMs) {
+            const actueelBedrag = berekenTotaalBedrag(nuMs);
             if (actueelBedrag <= doelBedrag) return 0;
-            const benodigdBedragAflossen = actueelBedrag - doelBedrag;
-            return benodigdBedragAflossen / AFNAME_PER_MS;
+            if (doelBedrag < LENING_ZONDER_AFLOSSING) return Infinity;
+
+            const startAflossingMs = Math.max(nuMs, START_UNIX_MS);
+            const bedragBijStartAflossing = berekenTotaalBedrag(startAflossingMs);
+            return (startAflossingMs - nuMs) + ((bedragBijStartAflossing - doelBedrag) / AFNAME_PER_MS);
         }
     
         function berekenTijdResterendVanMs(benodigdeMs) {
+            if (!Number.isFinite(benodigdeMs)) return "Onbereikbaar";
             if (benodigdeMs <= 0) return "Bereikt";
             
             let overgeblevenMs = benodigdeMs;
@@ -219,12 +232,11 @@
     
         function updateDashboard() {
             const nuMs = Date.now(); 
-            const verstrekenMs = nuMs - START_UNIX_MS;
             
             // Actueel bedrag
-            let actueelBedrag = START_BEDRAG - (verstrekenMs * AFNAME_PER_MS);
-            if (actueelBedrag < 0) actueelBedrag = 0;
+            const actueelBedrag = berekenTotaalBedrag(nuMs);
             document.getElementById('nu').innerHTML = formatValuta(actueelBedrag);
+            document.getElementById('lening-aflossing').innerHTML = formatValuta(berekenLeningMetAflossing(nuMs));
             
             // Leningsgraad
             const leningsgraad = (actueelBedrag / MAX_BEDRAG) * 100;
@@ -237,15 +249,11 @@
             document.getElementById('label-half-jaar').innerText = `Half Jaar (${formatterKort.format(datumHalfJaar)})`;
             document.getElementById('label-jaar').innerText = `Jaar (${formatterKort.format(datumJaar)})`;
     
-            let schuldHalfJaar = actueelBedrag - ((MS_PER_JAAR / 2) * AFNAME_PER_MS);
-            let schuldJaar = actueelBedrag - (MS_PER_JAAR * AFNAME_PER_MS);
-            
-            const verstrekenMsDec2026 = DEC_2026_UNIX_MS - START_UNIX_MS;
-            let schuldDec2026 = START_BEDRAG - (verstrekenMsDec2026 * AFNAME_PER_MS);
+            const schuldHalfJaar = berekenTotaalBedrag(nuMs + (MS_PER_JAAR / 2));
+            const schuldJaar = berekenTotaalBedrag(nuMs + MS_PER_JAAR);
             
             document.getElementById('half-jaar').innerHTML = formatValuta(schuldHalfJaar);
             document.getElementById('jaar').innerHTML = formatValuta(schuldJaar);
-            document.getElementById('dec-2026').innerHTML = formatValuta(schuldDec2026);
             
             // Mijlpalen berekenen
             let volgend1kDoel = Math.floor(actueelBedrag / 1000) * 1000;
@@ -258,28 +266,28 @@
             if (volgend100kDoel === actueelBedrag) volgend100kDoel -= 100000;
             
             // Milliseconden tot doelen berekenen
-            const msTot1k = pakMsTotDoel(volgend1kDoel, actueelBedrag);
-            const msTot10k = pakMsTotDoel(volgend10kDoel, actueelBedrag);
-            const msTot100k = pakMsTotDoel(volgend100kDoel, actueelBedrag);
-            const msTot1m = pakMsTotDoel(1000000, actueelBedrag);
-            const msTot679k = pakMsTotDoel(679000, actueelBedrag);
-            const msTot0 = pakMsTotDoel(0, actueelBedrag);
+            const msTot1k = pakMsTotDoel(volgend1kDoel, nuMs);
+            const msTot10k = pakMsTotDoel(volgend10kDoel, nuMs);
+            const msTot100k = pakMsTotDoel(volgend100kDoel, nuMs);
+            const msTot800k = pakMsTotDoel(800000, nuMs);
+            const msTot680k = pakMsTotDoel(680000, nuMs);
+            const msTot0 = pakMsTotDoel(0, nuMs);
     
             // Labels dynamisch updaten met de verwachte datum
             document.getElementById('label-next-1k').innerText = `Next 1K (${formatterKort.format(new Date(nuMs + msTot1k))})`;
             document.getElementById('label-next-10k').innerText = `Next 10K (${formatterKort.format(new Date(nuMs + msTot10k))})`;
             document.getElementById('label-next-100k').innerText = `Next 100K (${formatterKort.format(new Date(nuMs + msTot100k))})`;
             
-            document.getElementById('label-tot-1m').innerText = `Tot 1M (${formatterLang.format(new Date(nuMs + msTot1m))})`;
-            document.getElementById('label-tot-679k').innerText = `Tot 679K (${formatterLang.format(new Date(nuMs + msTot679k))})`;
-            document.getElementById('label-tot-0').innerText = `Tot 0 (${formatterLang.format(new Date(nuMs + msTot0))})`;
+            document.getElementById('label-tot-800k').innerText = `Tot 800K (${Number.isFinite(msTot800k) ? formatterLang.format(new Date(nuMs + msTot800k)) : "onbereikbaar"})`;
+            document.getElementById('label-tot-680k').innerText = `Tot 680K (${Number.isFinite(msTot680k) ? formatterLang.format(new Date(nuMs + msTot680k)) : "onbereikbaar"})`;
+            document.getElementById('label-tot-0').innerText = `Tot 0 (${Number.isFinite(msTot0) ? formatterLang.format(new Date(nuMs + msTot0)) : "onbereikbaar"})`;
     
             // Waarden invullen
             document.getElementById('next-1k').innerHTML = berekenTijdResterendVanMs(msTot1k);
             document.getElementById('next-10k').innerHTML = berekenTijdResterendVanMs(msTot10k);
             document.getElementById('next-100k').innerHTML = berekenTijdResterendVanMs(msTot100k);
-            document.getElementById('tot-1m').innerHTML = berekenTijdResterendVanMs(msTot1m);
-            document.getElementById('tot-679k').innerHTML = berekenTijdResterendVanMs(msTot679k);
+            document.getElementById('tot-800k').innerHTML = berekenTijdResterendVanMs(msTot800k);
+            document.getElementById('tot-680k').innerHTML = berekenTijdResterendVanMs(msTot680k);
             document.getElementById('tot-0').innerHTML = berekenTijdResterendVanMs(msTot0);
     
             // Klok bijwerken
